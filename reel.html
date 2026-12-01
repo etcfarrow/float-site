@@ -79,6 +79,11 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 /* controls */
 .ctrl{position:fixed;right:16px;bottom:calc(9vh + 14px);z-index:6;display:flex;gap:8px}
 .ctrl button{border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.4);color:#fff;border-radius:999px;padding:9px 16px;font:600 13px var(--body);cursor:pointer}
+/* tap-to-play gate (phones only allow sound after a tap) */
+.gate{position:fixed;inset:0;z-index:8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:radial-gradient(70% 55% at 50% 40%,#0b1a3d 0%,#03060d 60%,#000 100%)}
+.gate.hide{display:none}
+.gate .start{display:inline-flex;align-items:center;gap:12px;min-height:60px;padding:0 30px;border:0;border-radius:999px;background:var(--lime);color:#0b1300;font:800 16px var(--display);cursor:pointer;box-shadow:0 10px 50px -10px rgba(200,255,46,.7)}
+.gate .muted-link{background:none;border:0;color:var(--muted);font:500 14px var(--body);text-decoration:underline;text-underline-offset:4px;cursor:pointer}
 .prog-bar{position:fixed;left:0;bottom:9vh;height:2px;background:var(--gold);z-index:6;width:0}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition:none!important}}
 </style>
@@ -117,7 +122,12 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
   <div class="grain"></div>
 </div>
 <div class="prog-bar" id="bar"></div>
-<div class="ctrl"><button id="replay">Replay</button></div>
+<div class="ctrl"><button id="sound">Sound on</button><button id="replay">Replay</button></div>
+<div class="gate" id="gate">
+  <div class="small">Float · the reel</div>
+  <button class="start" id="startSound"><span aria-hidden="true">▶</span> Play with sound</button>
+  <button class="muted-link" id="startMuted">Play muted</button>
+</div>
 
 <script>
 (() => {
@@ -147,8 +157,113 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
       t += +s.dataset.t || 0;
     });
   }
-  document.getElementById("replay").onclick = play;
-  play();
+  /* ---------- soundtrack: original, generated live with Web Audio ----------
+     Warm plucks through a dotted-eighth echo, swung hats, soft pads,
+     a kick and sub that drop on "Power.", a breakdown on "he floats", then a fade. */
+  const BPM = 124, BEAT = 60 / BPM, STEP = BEAT / 4;
+  const DROP = 10.3, BREAK = 23.4, END = 34;
+  const CHORDS = [ // [root, pad notes] per two bars: Am7, Fmaj7, Cmaj7, G6
+    [45, [57,60,64,67]], [41, [53,57,60,64]], [48, [55,60,64,67]], [43, [55,59,62,64]]
+  ];
+  const ARP = [69,76,72,79,74,81,76,84, 72,79,74,81,69,76,84,79]; // A minor pentatonic
+  const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+  let ac = null, master, echo, noise, step = 0, t0 = 0, timer = null, soundOn = true;
+
+  function initAudio(){
+    if (ac) return;
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch(e){}
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    master = ac.createGain(); master.gain.value = 0;
+    const comp = ac.createDynamicsCompressor();
+    master.connect(comp).connect(ac.destination);
+    echo = ac.createDelay(1); echo.delayTime.value = BEAT * .75;
+    const fb = ac.createGain(); fb.gain.value = .4;
+    const tone = ac.createBiquadFilter(); tone.type = "lowpass"; tone.frequency.value = 2600;
+    const wet = ac.createGain(); wet.gain.value = .4;
+    echo.connect(tone).connect(fb).connect(echo); tone.connect(wet).connect(master);
+    noise = ac.createBuffer(1, ac.sampleRate * .5, ac.sampleRate);
+    const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  function env(g, t, a, peak, dec){ g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + a + dec); }
+  function pluck(t, m, v){
+    const o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
+    o.type = "triangle"; o.frequency.value = mtof(m);
+    f.type = "lowpass"; f.frequency.setValueAtTime(4200, t); f.frequency.exponentialRampToValueAtTime(500, t + .45);
+    env(g, t, .004, v, .55); o.connect(f).connect(g); g.connect(master); g.connect(echo);
+    o.start(t); o.stop(t + .7);
+  }
+  function kick(t, v){
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + .12);
+    env(g, t, .002, v, .38); o.connect(g).connect(master); o.start(t); o.stop(t + .45);
+  }
+  function hit(t, v, type, freq, dec){
+    const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    s.buffer = noise; f.type = type; f.frequency.value = freq;
+    env(g, t, .001, v, dec); s.connect(f).connect(g).connect(master); s.start(t); s.stop(t + dec + .05);
+  }
+  function sub(t, m, dur, v){
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = mtof(m); env(g, t, .02, v, dur); o.connect(g).connect(master); o.start(t); o.stop(t + dur + .1);
+  }
+  function pad(t, notes, dur, v){
+    notes.forEach(m => [-7, 7].forEach(det => {
+      const o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
+      o.type = "sawtooth"; o.frequency.value = mtof(m); o.detune.value = det;
+      f.type = "lowpass"; f.frequency.value = 900;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 1.2);
+      g.gain.setValueAtTime(v, t + dur - .4); g.gain.linearRampToValueAtTime(0, t + dur + .8);
+      o.connect(f).connect(g).connect(master); o.start(t); o.stop(t + dur + 1);
+    }));
+  }
+  function scheduleStep(n, t){
+    const s = n * STEP, i = n % 16, bar = Math.floor(n / 16);
+    const swing = (i % 2) ? STEP * .18 : 0, at = t + swing;
+    const groove = s >= DROP && s < BREAK;
+    const ch = CHORDS[Math.floor(bar / 2) % 4];
+    if (n % 32 === 0) pad(t, ch[1], BEAT * 8, s < DROP ? .018 : .026);
+    // plucks: sparse in the intro, busier in the groove
+    if ((groove || s >= BREAK) ? Math.random() < .72 : (i % 2 === 0 && Math.random() < .6)) {
+      const m = ARP[(i + bar * 3) % 16] + (Math.random() < .15 ? 12 : 0);
+      pluck(at, m, .07 + Math.random() * .05);
+    }
+    // hats rise through the countdown, then sit swung through the groove
+    if (s >= 6.8 && s < BREAK && Math.random() > .15) {
+      const build = Math.min(1, (s - 6.8) / 3.5);
+      hit(at, (i % 4 === 2 ? .07 : .035) * (groove ? 1 : build), "highpass", 7500, .045);
+    }
+    if (groove){
+      if (i % 4 === 0) kick(t, .85);
+      if (i === 4 || i === 12) hit(t, .09, "bandpass", 1600, .12);
+      if (i === 0 || i === 6 || i === 10) sub(t, ch[0], BEAT * .9, .22);
+    }
+  }
+  function tickMusic(){
+    while (t0 + step * STEP < ac.currentTime + .15){
+      const s = step * STEP;
+      if (s > END) { stopMusic(); return; }
+      scheduleStep(step, t0 + s);
+      step++;
+    }
+  }
+  function startMusic(){
+    if (!ac || !soundOn) return;
+    stopMusic(); ac.resume();
+    step = 0; t0 = ac.currentTime + .05;
+    const g = master.gain; g.cancelScheduledValues(ac.currentTime);
+    g.setValueAtTime(0, ac.currentTime); g.linearRampToValueAtTime(.8, t0 + 1.5);
+    g.setValueAtTime(.8, t0 + END - 5); g.linearRampToValueAtTime(0, t0 + END);
+    timer = setInterval(tickMusic, 25); tickMusic();
+  }
+  function stopMusic(){ clearInterval(timer); timer = null; }
+
+  const soundBtn = document.getElementById("sound");
+  const setSound = on => { soundOn = on; soundBtn.textContent = on ? "Sound on" : "Sound off"; if (!on) { stopMusic(); if (ac) master.gain.cancelScheduledValues(ac.currentTime), master.gain.setValueAtTime(0, ac.currentTime); } };
+  soundBtn.onclick = () => { if (!soundOn) { initAudio(); setSound(true); startMusic(); play(); } else setSound(false); };
+  const go = withSound => { document.getElementById("gate").classList.add("hide"); if (withSound) initAudio(); setSound(withSound); startMusic(); play(); };
+  document.getElementById("startSound").onclick = () => go(true);
+  document.getElementById("startMuted").onclick = () => go(false);
+  document.getElementById("replay").onclick = () => { startMusic(); play(); };
 })();
 </script>
 </body>
