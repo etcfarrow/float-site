@@ -33,6 +33,9 @@ h1{font:800 clamp(34px,9vw,52px)/1.05 var(--display);letter-spacing:-.035em;marg
 .lead{font-size:19px;color:var(--muted);margin:0 0 30px;max-width:34ch}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:58px;padding:0 28px;border-radius:999px;background:var(--lime);color:var(--lime-ink);font:700 16px/1 var(--display);text-decoration:none;box-shadow:0 10px 40px -10px rgba(200,255,46,.55)}
 .btn:focus-visible{outline:3px solid var(--text);outline-offset:3px}
+.ctas{display:flex;flex-wrap:wrap;gap:12px}
+.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line);box-shadow:none;font-weight:700}
+.btn.ghost .play{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--text);color:var(--bg);font-size:10px;padding-left:2px}
 section{margin-top:64px}
 h2{font:700 24px/1.2 var(--display);letter-spacing:-.02em;margin:0 0 16px}
 p{margin:0 0 14px}
@@ -61,7 +64,10 @@ footer{margin-top:72px;padding-top:24px;border-top:1px solid var(--line);color:v
   <p class="label">Find your flow, change the game</p>
   <h1>Float.</h1>
   <p class="lead">A calm training companion for a U18 field hockey attacking midfielder: explosive power, repeat speed, and the licence to play with freedom.</p>
-  <a class="btn" href="https://etcfarrow.github.io/float-hockey/">Open Float <span aria-hidden="true">→</span></a>
+  <div class="ctas">
+    <a class="btn" href="https://etcfarrow.github.io/float-hockey/">Open Float <span aria-hidden="true">→</span></a>
+    <a class="btn ghost" href="reel.html"><span class="play" aria-hidden="true">▶</span>Watch the reel</a>
+  </div>
 
   <section>
     <h2>Who it's for</h2>
